@@ -1,4 +1,3 @@
-// config/database.js
 import mysql from "mysql2/promise";
 
 const pool = mysql.createPool({
@@ -9,7 +8,7 @@ const pool = mysql.createPool({
   database: process.env.DB_NAME,
   ssl: {
     rejectUnauthorized: true,
-    ca: process.env.DB_SSL_CA   // ✅ Uses the Render env var
+    ca: process.env.DB_SSL_CA   
   }
 });
 

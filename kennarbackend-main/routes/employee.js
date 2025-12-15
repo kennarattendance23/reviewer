@@ -6,53 +6,29 @@ import db from "../config/database.js";
 
 const router = express.Router();
 
-
-const storage = multer.diskStorage({
-  destination: function (req, file, cb) {
-    cb(null, "uploads/"); 
-  },
-  filename: function (req, file, cb) {
-    const uniqueSuffix = Date.now() + "-" + Math.round(Math.random() * 1e9);
-    cb(null, uniqueSuffix + "-" + file.originalname);
-  },
-});
+// === For image upload ===
+const storage = multer.memoryStorage();
 const upload = multer({ storage });
 
-
-router.get("/:employee_id/image", (req, res) => {
+// === Serve employee image (supports both LONGBLOB and filename) ===
+router.get("/:employee_id/image", async (req, res) => {
   const employeeId = req.params.employee_id;
-
-  db.query("SELECT image FROM employees WHERE employee_id = ?", [employeeId], (err, results) => {
-    if (err) {
-      console.error("❌ Database error fetching image:", err);
-      return res.status(500).json({ error: "Database error" });
-    }
-
+  try {
+    const [results] = await db.query("SELECT image, image_mime FROM employees WHERE employee_id = ?", [employeeId]);
     if (!results.length || !results[0].image) {
       return res.status(404).json({ error: "No image found for this employee" });
     }
-
     const imageData = results[0].image;
-
-    
-    if (typeof imageData === "string") {
-      const imagePath = path.join("uploads", imageData);
-      if (fs.existsSync(imagePath)) {
-        const imgBuffer = fs.readFileSync(imagePath);
-        const base64Img = imgBuffer.toString("base64");
-        return res.json({ base64: base64Img });
-      } else {
-        return res.status(404).json({ error: "Image file not found on server" });
-      }
-    }
-
-    
+    const imageMime = results[0].image_mime || "image/jpeg";
     const base64Img = imageData.toString("base64");
-    res.json({ base64: base64Img });
-  });
+    res.json({ base64: `data:${imageMime};base64,${base64Img}` });
+  } catch (err) {
+    console.error("❌ Database error fetching image:", err);
+    return res.status(500).json({ error: "Database error" });
+  }
 });
 
-
+// === Get all employees ===
 router.get("/", async (req, res) => {
   try {
     const [rows] = await db.query("SELECT * FROM employees");
@@ -63,7 +39,7 @@ router.get("/", async (req, res) => {
   }
 });
 
-
+// === Add new employee ===
 router.post("/", upload.single("image"), async (req, res) => {
   try {
     const {
@@ -80,22 +56,28 @@ router.post("/", upload.single("image"), async (req, res) => {
       return res.status(400).json({ error: "Employee ID and Name are required" });
     }
 
-    const image = req.file ? req.file.filename : null;
+    let imageBuffer = null;
+    let imageMime = null;
+    if (req.file) {
+      imageBuffer = req.file.buffer;
+      imageMime = req.file.mimetype;
+    }
 
     const sql = `
       INSERT INTO employees 
-      (employee_id, name, mobile_phone, date_of_birth, image, face_embedding, fingerprint_id, status)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+      (employee_id, name, mobile_phone, date_of_birth, image, face_embedding, fingerprint_id, status, image_mime)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
     `;
     await db.query(sql, [
       employee_id,
       name,
       mobile_phone || null,
       date_of_birth || null,
-      image || null,
+      imageBuffer,
       face_embedding || null,
       fingerprint_id || null,
       status || "Active",
+      imageMime,
     ]);
 
     res.json({ message: "✅ Employee added successfully" });
@@ -109,7 +91,7 @@ router.post("/", upload.single("image"), async (req, res) => {
   }
 });
 
-
+// === Update employee ===
 router.put("/:employee_id", upload.single("image"), async (req, res) => {
   try {
     const { employee_id } = req.params;
@@ -122,7 +104,12 @@ router.put("/:employee_id", upload.single("image"), async (req, res) => {
       fingerprint_id,
     } = req.body;
 
-    const image = req.file ? req.file.filename : null;
+    let imageBuffer = null;
+    let imageMime = null;
+    if (req.file) {
+      imageBuffer = req.file.buffer;
+      imageMime = req.file.mimetype;
+    }
 
     let query = `
       UPDATE employees
@@ -136,9 +123,9 @@ router.put("/:employee_id", upload.single("image"), async (req, res) => {
       fingerprint_id || null,
     ];
 
-    if (image) {
-      query += `, image=?`;
-      params.push(image);
+    if (imageBuffer) {
+      query += `, image=?, image_mime=?`;
+      params.push(imageBuffer, imageMime);
     }
 
     query += ` WHERE employee_id=?`;
@@ -157,15 +144,15 @@ router.put("/:employee_id", upload.single("image"), async (req, res) => {
   }
 });
 
-
+// === Delete employee ===
 router.delete("/:employee_id", async (req, res) => {
   try {
     const { employee_id } = req.params;
 
-
+    // Delete attendance logs first
     await db.query("DELETE FROM attendance WHERE employee_id = ?", [employee_id]);
 
-   
+    // Delete employee record
     const [result] = await db.query("DELETE FROM employees WHERE employee_id = ?", [employee_id]);
 
     if (result.affectedRows === 0) {

@@ -1,5 +1,4 @@
 import React from "react";
-
 function StatBox({ label, value }) {
  return (
    <div className="bg-white p-4 rounded shadow-md text-center">
@@ -10,5 +9,3 @@ function StatBox({ label, value }) {
 }
 
 export default StatBox;
-
-

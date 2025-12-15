@@ -1,22 +1,19 @@
-// routes/Dashboard.js
 import express from "express";
-import pool from "../config/database.js";  // default import
+import pool from "../config/database.js";  
 
 const router = express.Router();
 
-// ✅ Helper function: Get today's date in local timezone (Philippines UTC+8)
+
 function getTodayDate() {
   const now = new Date();
-  // convert to UTC+8
   const utc = now.getTime() + now.getTimezoneOffset() * 60000; 
-  const localTime = new Date(utc + 8 * 3600000); // UTC+8
+  const localTime = new Date(utc + 8 * 3600000); 
   const year = localTime.getFullYear();
   const month = String(localTime.getMonth() + 1).padStart(2, '0');
   const day = String(localTime.getDate()).padStart(2, '0');
   return `${year}-${month}-${day}`;
 }
 
-// ✅ Dashboard stats endpoint
 router.get("/dashboard-stats", async (req, res) => {
   const today = req.query.date || getTodayDate();
 
